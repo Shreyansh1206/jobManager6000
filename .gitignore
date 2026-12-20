@@ -1,0 +1,15 @@
+.env
+.venv/
+data/
+docs/
+__pycache__/
+.pytest_cache/
+app/test/shots/
+config/profile.yaml
+*.egg-info/
+*.apk
+.ruff_cache/
+*.jks
+*.keystore
+key.properties
+deploy/iam-policy.json

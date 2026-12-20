@@ -1,0 +1,25 @@
+[project]
+name = "jobmanager"
+version = "0.1.0"
+description = "Personal internship search and application assistant"
+requires-python = ">=3.10"
+dependencies = ["fastapi", "uvicorn", "jinja2", "python-multipart", "httpx", "pyyaml", "beautifulsoup4"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+jobs = "jobmanager.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jobmanager"]
+
+[tool.setuptools.package-data]
+jobmanager = ["templates/*.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]

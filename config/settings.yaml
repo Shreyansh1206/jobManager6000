@@ -1,0 +1,32 @@
+# How the bot behaves. Secrets go in .env, never here.
+port: 8765                  # dashboard: this computer only, never expose it
+api_port: 8766              # phone app: every request needs a paired device
+search_hour: 6              # daily search starts at or after this hour, while the app is running
+mail_poll_minutes: 10
+
+claude:
+  model: sonnet             # switch to "haiku" if Sonnet uses too much of your Pro allowance
+  # Scoring has no daily limit. It stops while your Pro allowance is used beyond these shares, by anything on the account.
+  score_until_session: 0.6  # of the 5-hour session
+  score_until_week: 0.8     # of the week
+  score_batch: 10
+  notify_score: 75          # a phone notification for new roles scoring at least this, unless the company is a mass poster
+  briefs_per_day: 120       # company research and a written brief for each role on your list
+  timeout_seconds: 300
+
+email:
+  send_from: phone          # phone: you send from your own mail app (college address). gmail: the server sends what you approve
+  daily_cap: 10             # most messages sent in any 24 hours
+
+# Words that decide whether a listing is considered at all.
+search:
+  exclude_locations: [us, usa, united states, uk, united kingdom, europe, eu, emea, canada, latam, australia, oceania, germany, france, brazil]
+  company_boards:
+    greenhouse: [groww, druva, inmobi, razorpaysoftwareprivatelimited, rubrik, stripe, databricks, cloudflare, gitlab]
+    lever: [cred, meesho, paytm, mindtickle, zeta, fampay]
+    ashby: [sarvam, supabase, linear, posthog, composio, atlan, ramp]
+  internshala_pages:
+    - https://internshala.com/internships/work-from-home-software-development-internships/
+    - https://internshala.com/internships/work-from-home-data-analytics-internships/
+    - https://internshala.com/internships/work-from-home-data-science-internships/
+  alert_senders: [linkedin.com, unstop.com, internshala.com, wellfound.com, indeed.com, cutshort.io, instahyre.com]

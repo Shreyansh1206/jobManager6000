@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Profile{% endblock %}{% block main %}<h1>Profile</h1><p>Edit <code>config/profile.yaml</code> to change any of this. Changes apply immediately.</p>
+<h2>Your experience</h2><p class="dim small">Claude picks from all of this for each listing. No single item may fill more than half of a message.</p><div class="card">{% for e in p.evidence %}<p><b>{{ e.name }}</b>{% for f in e.facts %}<br>{{ f }}{% endfor %}</p>{% endfor %}</div>
+<h2>Missing details</h2><div class="card">{% for group in [p.identity, p.availability] %}{% for k, v in group.items() if v is none %}<div class="warn">{{ k|replace('_',' ') }}</div>{% endfor %}{% endfor %}</div>
+<h2>Saved answers</h2><div class="card">{% for a in answers %}<p><b>{{ a.question }}</b><br>{{ a.answer }}</p>{% else %}<span class="dim">Answers you give on application forms are saved here.</span>{% endfor %}</div>{% endblock %}

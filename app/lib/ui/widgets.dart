@@ -43,6 +43,13 @@ String when(num? seconds) {
   return '${t.day} ${months[t.month - 1]}, ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
+/// How long ago something was found.
+String ago(num seconds) {
+  final minutes = (DateTime.now().millisecondsSinceEpoch / 1000 - seconds) ~/ 60;
+  if (minutes < 60) return minutes < 2 ? 'Just now' : '$minutes min ago';
+  return minutes < 1440 ? '${minutes ~/ 60} h ago' : '${minutes ~/ 1440} d ago';
+}
+
 /// Loads data, reloads when the session changes, and keeps showing the old data if a reload fails.
 class Loader<D> extends StatefulWidget {
   const Loader({super.key, required this.session, required this.load, required this.builder, this.wrap});

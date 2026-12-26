@@ -15,6 +15,10 @@ class Alerts {
   static Future<void> start() => _call<void>('start');
   static Future<void> stop() => _call<void>('stop');
   static Future<void> check() => _call<void>('check');
+  /// Screenshots, already cut into readable pieces by Android.
+  static List<Uint8List> pictures(Object? found) => (found as List? ?? const []).cast<Uint8List>();
+  static Future<List<Uint8List>> pick() async => pictures(await _call<List<Object?>>('pick'));
+
   static Future<void> settings() => _call<void>('settings');
   static Future<bool> allowed() async => await _call<bool>('allowed') ?? false;
 

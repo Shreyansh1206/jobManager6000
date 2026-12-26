@@ -1,7 +1,7 @@
 # How the bot behaves. Secrets go in .env, never here.
 port: 8765                  # dashboard: this computer only, never expose it
 api_port: 8766              # phone app: every request needs a paired device
-search_hour: 6              # daily search starts at or after this hour, while the app is running
+search_minutes: 60          # how often every source is read again; new roles are all that costs Claude usage
 mail_poll_minutes: 10
 
 claude:
@@ -29,4 +29,7 @@ search:
     - https://internshala.com/internships/work-from-home-software-development-internships/
     - https://internshala.com/internships/work-from-home-data-analytics-internships/
     - https://internshala.com/internships/work-from-home-data-science-internships/
+  # Opened by you from the app: LinkedIn doesn't let programs read its pages. The app adds how recent the posts must be.
+  linkedin_place: India
+  linkedin_searches: [software engineer intern, software developer intern, backend intern, full stack intern, data analyst intern, data science intern, machine learning intern, app developer intern]
   alert_senders: [linkedin.com, unstop.com, internshala.com, wellfound.com, indeed.com, cutshort.io, instahyre.com]

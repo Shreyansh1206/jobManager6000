@@ -17,8 +17,9 @@ def search():
     if time.time() - db.get_state("last_discover", 0) > 20 * 3600:
         db.enqueue("discover")
     failed = [n for n, v in health.items() if isinstance(v, str)]
-    db.event("search", f"Read {len(jobs)} listings: {counts['new']} new matches, {counts['filtered']} filtered out, "
-                       f"{counts['drop']} irrelevant, {counts['seen']} already known. {len(failed)} sources failed.")
+    if counts["new"] or failed:  # an hourly line saying nothing happened would bury the rest
+        db.event("search", f"Read {len(jobs)} listings: {counts['new']} new matches, {counts['filtered']} filtered out, "
+                           f"{counts['drop']} irrelevant, {counts['seen']} already known. {len(failed)} sources failed.")
 
 
 def close_removed(jobs, health):
@@ -43,9 +44,8 @@ OUTWARD = {"send"}
 
 def schedule():
     now, cfg = datetime.now(), config.settings()
-    last = datetime.fromtimestamp(db.get_state("last_search", 0))
-    if now.hour >= cfg["search_hour"] and last.date() < now.date() and db.get_state("search_tried") != str(now.date()):
-        db.set_state("search_tried", str(now.date()))
+    if time.time() - max(db.get_state("last_search", 0), db.get_state("search_started", 0)) > cfg["search_minutes"] * 60:
+        db.set_state("search_started", time.time())
         db.enqueue("search")
     if db.get_state("nudged") != str(now.date()) and now.hour >= 10:
         db.set_state("nudged", str(now.date()))

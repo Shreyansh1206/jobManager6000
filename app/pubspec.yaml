@@ -1,7 +1,7 @@
 name: jobmanager_app
 description: "Job Manager: decide on internships from your phone."
 publish_to: 'none'
-version: 0.16.0+17
+version: 0.19.0+20
 
 environment:
   sdk: ^3.14.3

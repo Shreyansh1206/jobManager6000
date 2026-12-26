@@ -13,3 +13,4 @@ config/profile.yaml
 *.keystore
 key.properties
 deploy/iam-policy.json
+.env.new

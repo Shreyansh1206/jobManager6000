@@ -238,15 +238,42 @@ def poll():
         box.select("INBOX", readonly=True)  # never marks mail as read
         for query in [f'FROM "{s}"' for s in senders] + [f'FROM "{p}"' for p in people] + [f'HEADER References "{i}"' for i in ids] + track.searches() + [f'FROM "{college()}"']:
             _, found = box.uid("search", None, f"(SINCE {since} {query})")
-            for uid in (found[0] or b"").split():
-                key = f"mail:{uid.decode()}"
-                if db.get_state(key):
-                    continue
-                _, data = box.uid("fetch", uid, "(BODY.PEEK[])")
-                msg = email.message_from_bytes(next(d[1] for d in data if isinstance(d, tuple)))
+            for uid, msg in fresh(box, found, "mail"):
                 take(msg, senders, ids, people)
-                db.set_state(key, 1)
+                db.set_state(f"mail:{uid}", 1)
     db.set_state("mail_checked", time.time())
+    alerts(senders, since)
+
+
+def fresh(box, found, kind):
+    """The messages from a search that weren't read before."""
+    for uid in (found[0] or b"").split():
+        if not db.get_state(f"{kind}:{uid.decode()}"):
+            _, data = box.uid("fetch", uid, "(BODY.PEEK[])")
+            yield uid.decode(), email.message_from_bytes(next(d[1] for d in data if isinstance(d, tuple)))
+
+
+def alerts(senders, since):
+    """Read job alerts from your second Gmail. Only mail from the job sites is looked at, and nothing is ever sent from there."""
+    account = config.alerts_mail()
+    if not account:
+        return
+    with imaplib.IMAP4_SSL("imap.gmail.com", timeout=60) as box:
+        try:
+            box.login(*account)
+        except imaplib.IMAP4.error:
+            if not db.get_state("alerts_refused"):
+                db.set_state("alerts_refused", True)
+                db.notify("Your second Gmail can't be read", "Google refused its app password, so job alerts sent there are missed. Make a new one and add it again.", "report")
+            return
+        db.set_state("alerts_refused", False)
+        box.select("INBOX", readonly=True)
+        for s in senders:
+            _, found = box.uid("search", None, f'(SINCE {since} FROM "{s}")')
+            for uid, msg in fresh(box, found, "alerts"):
+                take(msg, senders, {}, {})
+                db.set_state(f"alerts:{uid}", 1)
+    db.set_state("alerts_checked", time.time())
 
 
 def written_to():
@@ -337,6 +364,7 @@ def take(msg, senders, ids, people):
         return
     domain = next((s for s in senders if addr.endswith("@" + s) or addr.endswith("." + s)), None)
     if domain:
-        rank.store(alert_jobs(body_of(msg, "html"), domain))
+        when = min(sent_at(msg), time.time())  # an old alert read late isn't a new role
+        rank.store([j | {"found_at": when} for j in alert_jobs(body_of(msg, "html"), domain)])
     if addr != config.secret("GMAIL_ADDRESS").lower():
         track.noticed(addr, parseaddr(header(msg, "From"))[0], header(msg, "Subject"), with_links(msg) if track.site_of(addr) else body_of(msg))

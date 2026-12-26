@@ -12,6 +12,7 @@ import 'package:jobmanager_app/core/alerts.dart';
 import 'package:jobmanager_app/core/api.dart';
 import 'package:jobmanager_app/core/browser.dart';
 import 'package:jobmanager_app/core/filler.dart';
+import 'package:jobmanager_app/core/workspace.dart';
 import 'package:jobmanager_app/core/session.dart';
 
 import 'package:jobmanager_app/main.dart';
@@ -62,6 +63,13 @@ final draft = {
 };
 
 /// Stands in for a company's page: two fields, one question for Claude and one only you can answer.
+class FakeWorkspace extends Workspace {
+  FakeWorkspace(String home) : super(claude: 'claude', home: home);
+  final opened = <(String, String)>[];
+  @override
+  Future<void> open(Directory dir, String start) async => opened.add((dir.path, start));
+}
+
 class FakeFiller extends Filler {
   FakeFiller() : super('');
   var done = Completer<Json>();
@@ -85,6 +93,7 @@ class FakeFiller extends Filler {
 class FakeBrowser implements FormBrowser {
   final calls = <String>[];
   bool thanked = false;
+  String text = '';
   @override
   Widget view() => const Center(child: Text('The company\'s page'));
   @override
@@ -99,6 +108,7 @@ class FakeBrowser implements FormBrowser {
     Json f(int id, String label) => {'id': id, 'kind': 'text', 'label': label, 'options': <String>[], 'required': true, 'filled': false};
     if (x.startsWith('__jm.scan')) return [f(0, 'Name'), f(1, 'Why us?'), f(2, 'Gender')];
     if (x.startsWith('__jm.fill(')) return [for (final a in jsonDecode(x.substring(10, x.length - 1)) as List) (a as Map)['id']];
+    if (x.contains('innerText')) return text;
     if (x.startsWith('__jm.inner')) return '';
     if (x.startsWith('__jm.submitted')) return thanked;
     return true;
@@ -130,6 +140,7 @@ class FakeServer {
             : send({'answers': [{'id': 0, 'value': 'A Student'}], 'left': [2], 'todo': [1], 'warnings': <String>[]});
       }
       if (posts.last.$2['action'] == 'send_here' && refuse == null) return send({'raw': base64.encode([65, 13, 10]), 'from': 'me@iitk.ac.in', 'to': posts.last.$2['to_addr']});
+      if (path.endsWith('/work')) return send({'name': 'acme-build-it-3-9', 'start': 'Begin', 'files': {'TASK.md': 'T', 'CLAUDE.md': 'C', '.gitignore': '.env'}});
       if (path.endsWith('/link')) return send({'url': 'https://portal.acme.com/', 'why': 'Their portal'});
       if (path.endsWith('/form')) return send({'facts': {}, 'schema': {}, 'system': '', 'model': 'sonnet', 'personal': 'pay', 'saved': <String>[]});
       if (path.endsWith('/form/check')) return send({'warnings': ['mentions 99']});
@@ -159,6 +170,7 @@ class FakeServer {
       'jobs/1/questions' => send(questions),
       'additions' => send(additions),
       'mailbox' => send({'people': <String>[], 'refs': <String>[], 'names': <String>[], 'sites': <String>[], 'days': 14}),
+      'linkedin' => send([{'name': 'Data analyst intern', 'url': 'https://www.linkedin.com/jobs/search/?keywords=data+analyst+intern&f_WT=2&sortBy=DD'}]),
       'outbox' => send([draft]),
       'conversations' => send([{'id': 3, 'job_id': 1, 'from_addr': 'f@example.com', 'subject': 'Re: Remote internship', 'body': 'Can we talk?', 'received_at': 1797688810, 'handled': 0, 'company': 'Taskdesk', 'title': 'x'}]),
       'report' => send({'events': [{'ts': 1797688810, 'kind': 'search', 'detail': 'Read 3850 listings', 'job_id': null, 'company': null, 'title': null}], 'failed_tasks': <Json>[]}),
@@ -272,6 +284,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.posts.single.$1, 'jobs/2/decide');
     expect(server.posts.single.$2, {'action': 'skip', 'note': ''});
+    session.stop();
+  });
+
+  testWidgets('LinkedIn opens on posts from the chosen hours', (tester) async {
+    const linux = 'dev.flutter.pigeon.url_launcher_linux.UrlLauncherApi.launchUrl';
+    final opened = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/url_launcher'), (c) async {
+      if (c.method == 'launch') opened.add((c.arguments as Map)['url'] as String);
+      return true;
+    });
+    messenger.setMockMessageHandler(linux, (data) async {
+      opened.add((const StandardMessageCodec().decodeMessage(data) as List).first as String);
+      return const StandardMessageCodec().encodeMessage(<Object?>[null]);
+    });
+    addTearDown(() => messenger.setMockMessageHandler(linux, null));
+    await open(tester);
+    await tester.tap(find.byTooltip('Newest on LinkedIn'));
+    await tester.pumpAndSettle();
+    await shot(tester, 'linkedin');
+    await tester.tap(find.text('Data analyst intern'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('24 hours'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Data analyst intern'));
+    await tester.pumpAndSettle();
+    expect([for (final u in opened) Uri.parse(u).queryParameters['f_TPR']], ['r3600', 'r86400']);
+  });
+
+  testWidgets('a shared LinkedIn link opens here and is added with one tap', (tester) async {
+    final browser = FakeBrowser(), real = FormBrowser.make;
+    FormBrowser.make = () => browser;
+    addTearDown(() => FormBrowser.make = real);
+    final (server, session, _) = await open(tester);
+    Navigator.push(tester.element(find.byType(Scaffold).first), MaterialPageRoute<void>(builder: (_) => AddScreen(session: session, shared: 'See this job: https://www.linkedin.com/jobs/view/1/')));
+    await tester.pumpAndSettle();
+    expect(browser.calls, ['open https://www.linkedin.com/jobs/view/1/']);
+    await shot(tester, 'read_page');
+    browser.text = 'Sign in';
+    await tester.tap(find.text('Add this role'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('isn\'t showing yet'), findsOneWidget);
+    expect(server.posts, isEmpty);
+    browser.text = 'Data analyst intern at Acme. ' * 20;
+    await tester.tap(find.text('Add this role'));
+    await tester.pumpAndSettle();
+    expect(server.posts.single.$1, 'jobs');
+    expect(server.posts.single.$2['url'], 'https://www.linkedin.com/jobs/view/1/');
+    expect(server.posts.single.$2['text'], startsWith('Data analyst intern'));
+    session.stop();
+  });
+
+  testWidgets('shared screenshots are shown, tied to the waiting link and sent', (tester) async {
+    final (server, session, _) = await open(tester);
+    server.additions = [{'id': 3, 'url': 'https://www.linkedin.com/jobs/view/1/', 'text': '', 'status': 'needs_text', 'note': 'x', 'created_at': DateTime.now().millisecondsSinceEpoch / 1000, 'job': null}];
+    final picture = File('assets/logo.png').readAsBytesSync();
+    Navigator.push(tester.element(find.byType(Scaffold).first), MaterialPageRoute<void>(builder: (_) => AddScreen(session: session, images: [picture, Uint8List.fromList(picture)])));
+    await tester.pumpAndSettle();
+    expect(find.text('2 pictures of the listing'), findsOneWidget);
+    await shot(tester, 'screenshots');
+    await tester.tap(find.byTooltip('Leave this one out').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    expect(server.posts.single.$2['images'], [base64Encode(picture)]);
+    expect(server.posts.single.$2['url'], 'https://www.linkedin.com/jobs/view/1/');
     session.stop();
   });
 
@@ -505,6 +585,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.posts.last.$1, 'conversations');
     expect(server.posts.last.$2, {'job_id': 1, 'text': 'Can we talk on Monday?'});
+    session.stop();
+  });
+
+  testWidgets('an assignment gets a folder with Claude working in it', (tester) async {
+    final home = Directory.systemTemp.createTempSync('jobmanager');
+    final work = FakeWorkspace(home.path);
+    Workspace.current = work;
+    addTearDown(() {
+      Workspace.current = null;
+      home.deleteSync(recursive: true);
+    });
+    final (server, session, _) = await open(tester);
+    server.extra = {'status': 'applied', 'stage': 'task', 'moves': [move('update', 'Add an update')], 'steps': [
+      {'id': 9, 'kind': 'task', 'title': 'Build it', 'detail': 'A prototype.', 'due': '2026-12-28', 'url': null, 'warning': '', 'plan': null, 'outbox_id': null},
+    ]};
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute<void>(builder: (_) => JobScreen(session: session, id: 3)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Work on it'));
+    await tester.pumpAndSettle();
+    await shot(tester, 'work');
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(server.posts.last.$1, 'jobs/3/work');
+    expect(server.posts.last.$2, {'step_id': 9, 'text': ''});
+    expect(work.opened.single.$2, 'Begin');
+    expect(File('${work.root.path}/acme-build-it-3-9/TASK.md').readAsStringSync(), 'T');
+    await tester.tap(find.text('Continue work')); // straight back to the same folder
+    await tester.pumpAndSettle();
+    expect(work.opened.map((o) => o.$1).toSet().length, 1);
+    expect(work.opened.length, 2);
     session.stop();
   });
 

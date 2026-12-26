@@ -1,4 +1,5 @@
 import hashlib
+import base64
 import json
 import time
 
@@ -91,6 +92,18 @@ def test_invented_number_is_rewritten_once_then_flagged(monkeypatch):
     out = draft.write_message(make_job())
     assert len(calls) == 2 and "Fix these problems" in calls[1]
     assert "900" in db.row("SELECT warnings FROM outbox WHERE id=?", out)["warnings"]
+
+
+def test_first_messages_open_with_who_and_why(monkeypatch):
+    systems = []
+    def ask(purpose, system, prompt, schema, effort):
+        systems.append(system)
+        return {"subject": "Hi", "body": "I like your product and want to help.", "note": "I want to help.", "answers": [], "plan": "", "choice": "c"}
+    monkeypatch.setattr(llm, "ask", ask)
+    j = make_job()
+    draft.write_message(j); draft.write_message(j, channel="dm"); draft.write_packet(j)
+    assert len(systems) == 3 and all(draft.OPENING in s for s in systems)
+    assert "{" not in draft.OPENING and not any("Open with one specific" in s for s in systems)
 
 
 def test_writer_knows_about_uber_but_never_your_minimum_stipend():
@@ -961,3 +974,147 @@ def test_a_reply_that_promises_the_resume_carries_it():
     i = db.insert("inbound", message_id="pasted-1", job_id=j, from_addr="a@acme.com", subject="Hi", body="Send your resume", received_at=1)
     attached = lambda body: db.row("SELECT attachment FROM outbox WHERE id=?", draft.reply(i, body))["attachment"]  # noqa: E731
     assert attached("My updated resume is attached.") and attached("I've attached my CV.") and attached("Monday works.") is None
+
+
+def test_a_second_gmail_is_only_read_for_alerts(monkeypatch):
+    monkeypatch.setenv("ALERTS_GMAIL_ADDRESS", "other@gmail.com")
+    monkeypatch.setenv("ALERTS_GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop")
+    make_draft(status="sent", sent_at=1)
+    alert = (b"From: LinkedIn <jobalerts-noreply@linkedin.com>\r\nSubject: New jobs\r\nMessage-ID: <a1>\r\nContent-Type: text/html\r\n\r\n"
+             b'<a href="https://www.linkedin.com/comm/jobs/view/123/">Software Intern<br>Acme \xc2\xb7 India (Remote)</a>')
+    seen, refuse = [], []
+    class Box:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, who, password):
+            self.who = who
+            if refuse and who == "other@gmail.com": raise mail.imaplib.IMAP4.error("no")
+        def select(self, box, readonly=False): assert readonly
+        def uid(self, kind, uid, query):
+            seen.append((self.who, kind, query))
+            if kind == "fetch": return "OK", [(b"1", alert)]
+            return "OK", [b"7" if self.who == "other@gmail.com" and "linkedin.com" in query else b""]
+    monkeypatch.setattr(mail.imaplib, "IMAP4_SSL", Box)
+    mail.poll()
+    assert db.row("SELECT company, source FROM jobs WHERE url LIKE '%linkedin%'") is not None
+    second = [q for who, kind, q in seen if who == "other@gmail.com" and kind == "search"]
+    senders = config.settings()["search"]["alert_senders"]
+    assert len(second) == len(senders) and all(f'FROM "{s}"' in q for s, q in zip(senders, second))  # nothing else in there is looked at
+    seen.clear(); mail.poll()
+    assert not [1 for _, kind, _ in seen if kind == "fetch"]  # read once
+    refuse.append(1); mail.poll(); mail.poll()
+    assert len(db.rows("SELECT 1 x FROM notices WHERE title LIKE 'Your second Gmail%'")) == 1 and db.get_state("mail_checked")
+
+
+def test_adding_the_second_gmail_keeps_the_rest_of_env():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("add_gmail", config.ROOT / "deploy/add-alerts-gmail.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    one = m.with_account("# note\nGMAIL_ADDRESS=a@gmail.com\nGMAIL_APP_PASSWORD=x\n", "b@gmail.com", "p" * 16)
+    two = m.with_account(one, "c@gmail.com", "q" * 16)
+    assert two == "# note\nGMAIL_ADDRESS=a@gmail.com\nGMAIL_APP_PASSWORD=x\nALERTS_GMAIL_ADDRESS=c@gmail.com\nALERTS_GMAIL_APP_PASSWORD=" + "q" * 16 + "\n"
+
+
+def test_sources_are_read_every_hour(monkeypatch):
+    monkeypatch.setattr(config, "mail_ready", lambda: False)
+    searches = lambda: db.row("SELECT COUNT(*) n FROM tasks WHERE kind='search'")["n"]  # noqa: E731
+    db.set_state("last_search", time.time() - 3500)
+    worker.schedule()
+    assert searches() == 0
+    db.set_state("last_search", time.time() - 3700)
+    worker.schedule()
+    db.run("UPDATE tasks SET status='failed'")
+    worker.schedule()
+    assert searches() == 1  # a failed one waits for the next hour
+
+
+def test_a_quiet_search_leaves_no_line(monkeypatch):
+    monkeypatch.setattr(worker.sources, "fetch_all", lambda: ([], {"remotive": 0}))
+    db.set_state("last_discover", time.time())
+    worker.search()
+    assert not db.row("SELECT id FROM events WHERE kind='search'") and db.get_state("last_search")
+    monkeypatch.setattr(worker.sources, "fetch_all", lambda: ([], {"remotive": "failed: x"}))
+    worker.search()
+    assert db.row("SELECT id FROM events WHERE kind='search'")
+
+
+def test_an_alert_role_is_as_old_as_its_email():
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"], m["Subject"], m["Date"] = "jobalerts-noreply@linkedin.com", "New jobs", "Thu, 24 Dec 2026 10:00:00 +0530"
+    m.set_content('<a href="https://www.linkedin.com/comm/jobs/view/77/">Software Intern<br>Acme · India (Remote)</a>', subtype="html")
+    mail.take(m, ["linkedin.com"], {}, {})
+    assert db.row("SELECT found_at FROM jobs WHERE url LIKE '%/77/'")["found_at"] == min(mail.sent_at(m), time.time())
+
+
+def test_linkedin_searches_are_remote_and_newest_first():
+    from jobmanager import discover
+    found = discover.linkedin()
+    assert found and all(s["url"].startswith("https://www.linkedin.com/jobs/search/?keywords=") and "f_WT=2" in s["url"] and "sortBy=DD" in s["url"] for s in found)
+
+
+JPEG = base64.b64encode(b"\xff\xd8\xff" + b"x" * 50).decode()
+
+
+def test_screenshots_are_read_and_then_deleted(monkeypatch):
+    asked = []
+    def read(purpose, system, prompt, schema, images=None):
+        asked.append(images)
+        return OPENING | {"text": "FDE internship at Isomorph. " * 20}
+    monkeypatch.setattr(llm, "ask", read)
+    a = adding.begin(images=[JPEG, JPEG])
+    assert len(adding.shots(a)) == 2 and added(a)["status"] == "reading"
+    adding.step()
+    got = added(a)
+    assert got["status"] == "added" and asked == [[JPEG, JPEG]] and not adding.shots(a)
+    assert "FDE internship at Isomorph" in db.row("SELECT description FROM jobs WHERE id=?", got["job"]["id"])["description"]
+    with pytest.raises(actions.Refused): adding.begin(images=["bm90IGEgcGljdHVyZQ=="])
+    with pytest.raises(actions.Refused): adding.begin(images=[JPEG] * 13)
+
+
+def test_screenshots_complete_a_waiting_link_and_a_thin_alert(monkeypatch):
+    monkeypatch.setattr(adding, "public", lambda url: None)
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: OPENING | {"pay": "15,000", "text": "The whole listing. " * 30})
+    link = "https://www.linkedin.com/jobs/view/4503389961/"
+    first = adding.begin(url=link)
+    adding.step()
+    assert added(first)["status"] == "needs_text"
+    a = adding.begin(url=link, images=[JPEG])
+    adding.step()
+    assert added(a)["status"] == "added" and first not in [x["id"] for x in adding.recent()]
+    alert = make_job(company="Thin", url="https://www.linkedin.com/comm/jobs/view/77777777/", description="Intern", score=40, brief="{}")
+    b = adding.begin(url="https://www.linkedin.com/jobs/view/77777777/?trk=x", images=[JPEG])
+    adding.step()
+    j = db.row("SELECT * FROM jobs WHERE id=?", alert)
+    assert added(b)["status"] == "known" and added(b)["job"]["id"] == alert and "whole listing" in j["description"] and j["score"] is None and j["brief"] is None
+
+
+def test_a_page_read_on_the_phone_completes_a_thin_alert(monkeypatch):
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: dict(OPENING))
+    alert = make_job(company="Thin", url="https://www.linkedin.com/comm/jobs/view/88888888/", description="Intern", score=40)
+    link = "https://www.linkedin.com/jobs/view/88888888/?trk=x"
+    a = adding.begin("The page text. " * 60, link)
+    adding.step()
+    assert added(a)["job"]["id"] == alert and "page text" in db.row("SELECT description FROM jobs WHERE id=?", alert)["description"]
+    assert added(adding.begin("Another long text. " * 90, link))["status"] == "known"  # complete now, so nothing is read again
+
+
+def test_failed_screenshots_can_be_tried_again(monkeypatch):
+    def broken(*a, **k): raise RuntimeError("x")
+    monkeypatch.setattr(llm, "ask", broken)
+    a = adding.begin(images=[JPEG])
+    adding.step(); adding.step()
+    assert added(a)["status"] == "failed" and adding.shots(a)
+    adding.change(a, "remove")
+    assert not adding.shots(a)
+
+
+def test_pictures_go_to_claude_as_pictures(monkeypatch):
+    sent = {}
+    def run(cmd, input, **k):
+        sent.update(cmd=cmd, input=json.loads(input))
+        return type("P", (), {"stdout": '{"type":"system"}\n{"type":"result","structured_output":{"a":1}}\n', "stderr": ""})
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.ask("p", "s", "x", {}, images=[JPEG]) == {"a": 1}
+    assert [c["type"] for c in sent["input"]["message"]["content"]] == ["image", "text"] and sent["cmd"][sent["cmd"].index("--tools") + 1] == ""

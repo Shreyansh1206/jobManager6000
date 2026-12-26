@@ -17,6 +17,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var picking: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -63,7 +64,24 @@ class MainActivity : FlutterActivity() {
                     } catch (e: ActivityNotFoundException) {
                         result.error("compose", "No mail app was found on this phone", null)
                     }
-                    "opened" -> { result.success(target(intent)); clear(intent) }
+                    "opened" -> {
+                        val found = target(intent)
+                        clear(intent)
+                        withPictures(found) { result.success(it) }
+                    }
+                    "pick" -> {
+                        picking?.success(null)
+                        picking = result
+                        try {
+                            startActivityForResult(
+                                Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+                                PICK,
+                            )
+                        } catch (e: ActivityNotFoundException) {
+                            picking = null
+                            result.error("pick", "No gallery was found on this phone", null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -73,7 +91,30 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        target(intent)?.let { channel?.invokeMethod("open", it); clear(intent) }
+        target(intent)?.let { found ->
+            clear(intent)
+            withPictures(found) { channel?.invokeMethod("open", it) }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK) return super.onActivityResult(requestCode, resultCode, data)
+        val answer = picking ?: return
+        picking = null
+        val many = data?.clipData
+        val uris = if (many != null) List(many.itemCount) { many.getItemAt(it).uri } else listOfNotNull(data?.data)
+        withPictures(mapOf("images" to uris)) { answer.success(it?.get("images")) }
+    }
+
+    /** Swaps the addresses of shared pictures for the pictures themselves, off the main thread. */
+    private fun withPictures(found: Map<String, Any>?, then: (Map<String, Any>?) -> Unit) {
+        val uris = (found?.get("images") as? List<*>)?.filterIsInstance<Uri>()
+        if (uris == null) return then(found)
+        thread {
+            val pictures = Screenshots.read(contentResolver, uris)
+            runOnUiThread { then(found + ("images" to pictures)) }
+        }
     }
 
     /** Opens your mail app with everything filled in. You press Send there. */
@@ -96,6 +137,10 @@ class MainActivity : FlutterActivity() {
 
     /** What a tapped notification or shared text points at, or null for a normal launch. */
     private fun target(intent: Intent?): Map<String, Any>? {
+        if (intent != null && shares(intent) && intent.type?.startsWith("image/") == true) {
+            val many = if (intent.action == Intent.ACTION_SEND) listOfNotNull(stream(intent)) else streams(intent)
+            return if (many.isEmpty()) null else mapOf("screen" to "add", "text" to (intent.getStringExtra(Intent.EXTRA_TEXT) ?: "").take(30000), "images" to many)
+        }
         if (intent?.action == Intent.ACTION_SEND) { // "Share" from another app; only fills in a form you still have to confirm
             val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).distinct().joinToString("\n")
             return if (text.isBlank()) null else mapOf("screen" to "add", "text" to text.take(30000))
@@ -103,8 +148,22 @@ class MainActivity : FlutterActivity() {
         return intent?.getStringExtra("screen")?.let { mapOf("screen" to it, "job_id" to intent.getIntExtra("job_id", 0)) }
     }
 
+    private fun shares(intent: Intent) = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
+
+    private fun stream(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+
+    private fun streams(intent: Intent): List<Uri> =
+        (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)) ?: emptyList()
+
     private fun clear(intent: Intent?) {
         intent?.removeExtra("screen")
-        if (intent?.action == Intent.ACTION_SEND) intent.action = Intent.ACTION_MAIN
+        if (intent != null && shares(intent)) intent.action = Intent.ACTION_MAIN
+    }
+
+    companion object {
+        private const val PICK = 7
     }
 }

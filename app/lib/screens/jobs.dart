@@ -7,6 +7,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'add.dart';
 import 'job.dart';
+import 'linkedin.dart';
 
 /// The four places a role can be, and the server states each one covers.
 const stages = {
@@ -310,6 +311,15 @@ class _JobsScreenState extends State<JobsScreen> {
             }),
           ),
           IconButton(
+            tooltip: 'Newest on LinkedIn',
+            icon: const Icon(Icons.bolt_outlined),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => LinkedInSheet(session: widget.session),
+            ),
+          ),
+          IconButton(
             tooltip: 'Sort and filter',
             icon: Badge(isLabelVisible: filtered, backgroundColor: C.accent, child: const Icon(Icons.tune)),
             onPressed: filters,
@@ -425,6 +435,7 @@ class JobTile extends StatelessWidget {
                     if (facts['duration'] != null) Fact(Icons.schedule, facts['duration'] as String),
                     if (closes != null) Fact(Icons.event_outlined, closes.$1, color: closes.$2 ? C.warn : C.text2),
                     Fact(channelIcon, channelName),
+                    if (j['status'] == 'new' && j['found_at'] != null) Fact(Icons.fiber_new_outlined, ago(j['found_at'] as num)),
                     if ((j['unusual'] as List).isNotEmpty) const Fact(Icons.assignment_outlined, 'Extra task', color: C.warn),
                     if (j['filter_reason'] != null) Fact(Icons.filter_alt_outlined, '${j['filter_reason']}'),
                   ],

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/browser.dart';
 import '../core/filler.dart';
+import '../core/workspace.dart';
 import '../core/session.dart';
 import '../ui/role.dart';
 import '../ui/theme.dart';
@@ -11,6 +12,7 @@ import '../ui/widgets.dart';
 import 'ask.dart';
 import 'drafts.dart';
 import 'fill_browser.dart';
+import 'work.dart';
 import 'form.dart';
 
 class JobScreen extends StatefulWidget {
@@ -74,6 +76,10 @@ class _JobScreenState extends State<JobScreen> {
         final go = await askForTask(context, widget.session, j, step);
         if (go == null || !mounted) return;
         return show(FillInBrowserScreen(session: widget.session, job: j, url: go.url, step: step?['id'] as int?, task: go.task.isEmpty ? 'Fill in the form on this page' : go.task));
+      case 'work':
+        return workOn(context, widget.session, j, move['step'] as Json?).then((_) {
+          if (mounted) setState(() {}); // the folder exists now
+        });
       case 'link':
         return openLink(context, move['url'] as String);
       case 'update':
@@ -171,6 +177,7 @@ class _JobScreenState extends State<JobScreen> {
       if (step != null) moves.insert(0, {'key': 'other_form', 'label': 'Do in browser', 'hint': step['title'], 'step': step});
       moves.insert(1, {'key': 'other_form', 'label': 'Use the browser', 'hint': 'Fill a form, update a profile, check your status'});
     }
+    if (Workspace.current != null) moves.add({'key': 'work', 'label': 'Work on an assignment', 'hint': 'Claude Code starts on it in a folder on this computer'});
     final skip = j['status'] == 'new' ? moves.where((m) => m['key'] == 'skip').firstOrNull : null;
     final rest = [
       for (final m in moves.skip(1))
@@ -309,6 +316,8 @@ class _JobScreenState extends State<JobScreen> {
           StepPanel(
             step: step,
             inBrowser: () => go(j, {'key': 'other_form', 'step': step}),
+            work: () => go(j, {'key': 'work', 'step': step}),
+            started: Workspace.current?.made(widget.id, step['id'] as int) != null,
             busy: busy,
             fill: () => go(j, {'key': 'fill', 'url': step['url'], 'step_id': step['id']}),
             review: messages.any((m) => m['id'] == step['outbox_id'] && m['status'] == 'draft') ? () => review(j, step['outbox_id'] as int) : null,
@@ -729,10 +738,13 @@ class _AnswerDialogState extends State<AnswerDialog> {
 
 /// One thing a company is waiting for, with whatever has been prepared for it.
 class StepPanel extends StatelessWidget {
-  const StepPanel({super.key, required this.step, required this.busy, required this.fill, required this.inBrowser, required this.review, required this.act});
+  const StepPanel({super.key, required this.step, required this.busy, required this.fill, required this.inBrowser, required this.work, this.started = false, required this.review, required this.act});
   final Json step;
   final bool busy;
-  final VoidCallback fill, inBrowser;
+  final VoidCallback fill, inBrowser, work;
+
+  /// Whether there's a folder for it already.
+  final bool started;
   final VoidCallback? review;
   final void Function(String action, String done) act;
 
@@ -790,6 +802,8 @@ class StepPanel extends StatelessWidget {
               if (review != null) FilledButton(onPressed: busy ? null : review, child: const Text('Review reply')),
               if (kind == 'reply' && review == null && warning.isEmpty)
                 OutlinedButton(onPressed: busy ? null : () => act('draft', 'Writing a draft for you to check'), child: const Text('Draft reply')),
+              if (Workspace.current != null && kind == 'task' && warning.isEmpty)
+                FilledButton(onPressed: busy ? null : work, child: Text(started ? 'Continue work' : 'Work on it')),
               if (url != null && warning.isEmpty)
                 kind == 'form'
                     ? FilledButton(onPressed: busy ? null : fill, child: Text(FormBrowser.available ? 'Fill form' : Filler.current != null ? 'Fill in browser' : 'Open form'))

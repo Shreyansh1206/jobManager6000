@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/alerts.dart';
 import 'core/api.dart';
 import 'core/filler.dart';
+import 'core/workspace.dart';
 import 'core/session.dart';
 import 'core/vault.dart';
 import 'screens/add.dart';
@@ -19,6 +20,7 @@ import 'ui/widgets.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   Filler.current = Filler.find();
+  Workspace.current = Workspace.find();
   runApp(JobManagerApp(session: Session(FileStore(), vault: Vault.forDevice())));
 }
 
@@ -67,7 +69,7 @@ class _JobManagerAppState extends State<JobManagerApp> with WidgetsBindingObserv
     if (!widget.session.paired) return;
     navigator.currentState?.popUntil((r) => r.isFirst);
     if (target['screen'] == 'add') {
-      navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => AddScreen(session: widget.session, shared: target['text'] as String? ?? '')));
+      navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => AddScreen(session: widget.session, shared: target['text'] as String? ?? '', images: Alerts.pictures(target['images']))));
       return;
     }
     tab.value = const {'roles': 0, 'drafts': 1, 'replies': 2, 'report': 3}[target['screen']] ?? 0;

@@ -306,3 +306,18 @@ def test_a_step_without_a_link_can_still_be_done_in_the_browser(phone, monkeypat
     seen = phone.get(f"/api/v1/jobs/{j}").json()
     assert seen["status"] == "applied" and seen["steps"][0]["url"] == "https://acme-portal.in/login"
     assert phone.post(f"/api/v1/jobs/{j}/form", json={"url": "http://x"}).status_code == 422
+
+
+def test_an_assignment_becomes_a_folder_without_your_details(phone):
+    j = make_job(status="applied", company="Gemini / Edu ../", title="AI Intern")
+    m = db.insert("inbound", message_id="m9", job_id=j, from_addr="a@b.in", subject="Task", body="Build a voice prototype. Submit code.", received_at=1)
+    s = db.insert("steps", job_id=j, inbound_id=m, kind="task", title="Build Margaret", detail="A voice app.", due="2026-12-28", created_at=1)
+    r = phone.post(f"/api/v1/jobs/{j}/work", json={"step_id": s}).json()
+    assert r["name"] == f"gemini-edu-build-margaret-{j}-{s}" and set(r["files"]) == {"TASK.md", "CLAUDE.md", ".gitignore"}
+    assert "Build a voice prototype" in r["files"]["TASK.md"] and "2026-12-28" in r["files"]["TASK.md"]
+    assert "@iitk.ac.in" not in json.dumps(r)
+    r = phone.post(f"/api/v1/jobs/{j}/work", json={"text": "Pasted task"}).json()
+    assert r["name"].endswith(f"-{j}") and "Pasted task" in r["files"]["TASK.md"]
+    assert phone.post("/api/v1/jobs/999/work", json={}).status_code == 404
+    s = db.insert("steps", job_id=j, kind="task", title="Do their task", detail="On Internshala.", created_at=1)
+    assert phone.post(f"/api/v1/jobs/{j}/work", json={"step_id": s}).status_code == 409

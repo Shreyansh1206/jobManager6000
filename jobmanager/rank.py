@@ -114,7 +114,7 @@ def store(jobs):
             counts["seen"] += 1
             continue
         unusual = [m.group(0).strip()[:250] for m in UNUSUAL.finditer(j.get("description") or "")][:4]
-        db.insert("jobs", fingerprint=fp, found_at=time.time(), status=verdict, filter_reason=reason, track=track,
+        db.insert("jobs", fingerprint=fp, found_at=j.get("found_at") or time.time(), status=verdict, filter_reason=reason, track=track,
                   prescore=prescore, unusual=json.dumps(unusual), source=j["source"], kind=j.get("kind", "posting"),
                   url=j["url"], company=j["company"], title=j["title"], location=j["location"], pay=j.get("pay"),
                   description=(j.get("description") or "")[:30000], contact_email=j.get("contact_email"),

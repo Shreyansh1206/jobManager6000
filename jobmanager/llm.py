@@ -32,14 +32,19 @@ def spare() -> bool:
     return all(windows[k]["utilization"] < limit or now >= windows[k].get("resetsAt", 0) for k, limit in limits.items())
 
 
-def ask(purpose: str, system: str, prompt: str, schema: dict, effort: str = "low", web: bool = False, seen: list | None = None) -> dict:
-    """Returns the structured answer. With web=True, `seen` collects the raw search results, to check links against."""
+def ask(purpose: str, system: str, prompt: str, schema: dict, effort: str = "low", web: bool = False, seen: list | None = None,
+        images: list[str] | None = None) -> dict:
+    """Returns the structured answer. With web=True, `seen` collects the raw search results, to check links against.
+    images: base64 JPEGs, read before the prompt."""
     cfg = config.settings()["claude"]
     # A stray API key would silently bill the API instead of using the plan.
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")}
     cmd = ["claude", "-p", "--safe-mode", "--tools", *(["WebSearch", "--allowedTools", "WebSearch"] if web else [""]), "--strict-mcp-config", "--no-session-persistence",
            "--model", cfg["model"], "--effort", effort, "--system-prompt", system,
-           "--output-format", "json", "--verbose", "--json-schema", json.dumps(schema)]
+           *(["--input-format", "stream-json"] if images else []), "--output-format", "stream-json" if images else "json", "--verbose", "--json-schema", json.dumps(schema)]
+    if images:
+        shown = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": i}} for i in images]
+        prompt = json.dumps({"type": "user", "message": {"role": "user", "content": shown + [{"type": "text", "text": prompt}]}}) + "\n"
     try:
         proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, env=env,
                               cwd=tempfile.gettempdir(), timeout=cfg["timeout_seconds"])
@@ -48,7 +53,9 @@ def ask(purpose: str, system: str, prompt: str, schema: dict, effort: str = "low
     except subprocess.TimeoutExpired as e:
         raise LLMError("Claude took too long to answer") from e
     try:
-        out = json.loads(proc.stdout)
+        out = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()] if images else json.loads(proc.stdout)
+        if out == []:
+            raise json.JSONDecodeError("empty", "", 0)
     except json.JSONDecodeError as e:
         raise LLMError((proc.stderr or proc.stdout or "Claude returned nothing")[:300]) from e
     if isinstance(out, list):  # --verbose returns the whole conversation

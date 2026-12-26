@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Add to Job Manager",
+  "version": "1.0.0",
+  "description": "Sends the job page you're looking at to your own Job Manager, only when you click.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["SERVER/*"],
+  "action": {"default_popup": "popup.html", "default_title": "Add to Job Manager"},
+  "commands": {"_execute_action": {"suggested_key": {"default": "Alt+J"}}},
+  "icons": {"128": "icon.png"}
+}

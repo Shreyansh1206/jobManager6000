@@ -33,11 +33,17 @@ def secret(name: str) -> str:
     return ""
 
 
-def mail_password() -> str:
+def mail_password(name="GMAIL_APP_PASSWORD") -> str:
     """The Gmail app password, or "" if what's saved isn't one. A normal password is never sent anywhere."""
-    text = "".join(secret("GMAIL_APP_PASSWORD").split())  # Google shows it in groups of four
+    text = "".join(secret(name).split())  # Google shows it in groups of four
     return text if len(text) == 16 and text.isascii() and text.isalpha() else ""
 
 
 def mail_ready() -> bool:
     return bool(secret("GMAIL_ADDRESS") and mail_password())
+
+
+def alerts_mail():
+    """A second Gmail that is only read for job alerts: its address and app password, or None."""
+    address, password = secret("ALERTS_GMAIL_ADDRESS"), mail_password("ALERTS_GMAIL_APP_PASSWORD")
+    return (address, password) if address and password else None

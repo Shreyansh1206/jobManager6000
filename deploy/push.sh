@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 key=${JOBS_SSH_KEY:-$HOME/.ssh/claude-234}
-export RSYNC_RSH="ssh -i $key -o IdentitiesOnly=yes"
-ssh() { command ssh -i "$key" -o IdentitiesOnly=yes "$@"; }
+export RSYNC_RSH="ssh -i $key -o IdentitiesOnly=yes -o ConnectTimeout=15 -o ServerAliveInterval=5"
+ssh() { command ssh -i "$key" -o IdentitiesOnly=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 "$@"; }
 host=${1:?usage: deploy/push.sh ubuntu@ADDRESS [--with-data]}
 ssh "$host" 'mkdir -p -m 700 ~/Documents/jobManager6000'
 rsync -az --delete --exclude .git --exclude .venv --exclude data --exclude app --exclude '*.egg-info' --exclude deploy/iam-policy.json --exclude __pycache__ --exclude .pytest_cache ./ "$host:Documents/jobManager6000/"

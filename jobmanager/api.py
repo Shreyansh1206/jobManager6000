@@ -11,12 +11,13 @@ import json
 import secrets
 import threading
 import time
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import adding, actions, ask, brief, config, db, draft, flow, forms, llm, mail, rank
+from . import adding, actions, ask, brief, config, db, discover, draft, flow, forms, llm, mail, rank, work
 
 PAIR_SECONDS, PAIR_TRIES = 600, 5
 pair_lock = threading.Lock()
@@ -90,6 +91,11 @@ class Task(BaseModel):
     url: str = Field("", max_length=2000, pattern=r"^(https://\S+)?$")
 
 
+class Work(BaseModel):
+    step_id: int | None = None
+    text: str = Field("", max_length=30000)
+
+
 class Written(BaseModel):
     class One(BaseModel):
         question: str = Field(max_length=2000)
@@ -126,6 +132,7 @@ class Found(BaseModel):
     text: str = Field("", max_length=30000)
     url: str = Field("", max_length=2000)
     email: str = Field("", max_length=300)
+    images: list[Annotated[str, Field(max_length=3_000_000)]] = Field([], max_length=adding.MAX_SHOTS)
 
 
 class Message(BaseModel):
@@ -242,9 +249,14 @@ def jobs(view: str = "new", track: str = "", offset: int = 0, limit: int = 50):
     return [view_job(j, companies) for j in found]
 
 
+@v1.get("/linkedin")
+def linkedin():
+    return discover.linkedin()
+
+
 @v1.post("/jobs")
 def add(f: Found):
-    return {"id": adding.begin(f.text, f.url, f.company, f.title, f.email)}
+    return {"id": adding.begin(f.text, f.url, f.company, f.title, f.email, f.images)}
 
 
 @v1.get("/additions")
@@ -307,6 +319,13 @@ def form_for_browser(job_id: int, t: Task):
     """What Claude needs on your computer to work in the browser there. Nothing is submitted."""
     actions.need("jobs", job_id)
     return forms.for_browser(job_id, t.task.strip(), t.step_id, t.url)
+
+
+@v1.post("/jobs/{job_id}/work")
+def work_folder(job_id: int, w: Work):
+    """The files for working on an assignment with Claude Code on your computer."""
+    actions.need("jobs", job_id)
+    return work.folder(job_id, w.step_id, w.text.strip())
 
 
 @v1.post("/jobs/{job_id}/link")

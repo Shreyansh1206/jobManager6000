@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Add to Job Manager</title>
+<style>
+  body { width: 300px; margin: 0; padding: 16px; background: #0f1012; color: #e4e2dd; font: 14px/1.45 "IBM Plex Sans", system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  p { margin: 0; color: #b7bac0; overflow-wrap: anywhere; }
+  .good { color: #7fb3a0; } .warn { color: #d4a24c; }
+  form { margin-top: 12px; } [hidden] { display: none; }
+  input { margin-top: 6px; box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid #3a3f45; border-radius: 8px; background: #1e2125; color: inherit; font: inherit; }
+  button { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: 8px; background: #7fb3a0; color: #0f1012; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .6; } :focus-visible { outline: 2px solid #7fb3a0; outline-offset: 2px; }
+</style>
+<div role="status"><h1 id="title">Reading this page</h1><p id="detail"></p></div>
+<form id="pair" hidden>
+  <label for="code">Pairing code</label>
+  <input id="code" inputmode="numeric" autocomplete="off" placeholder="8 digits" required>
+  <button>Connect</button>
+</form>
+<button id="again" hidden>Try again</button>
+<script src="popup.js"></script>
+</html>
